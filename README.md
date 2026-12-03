@@ -230,7 +230,7 @@ Rollen und Nicknames werden beim Import **nicht** verändert. Die Plattform-Roll
   - Beschreibung und Bild (`/anmeldung vorlage bild`)
   - Uhrzeit des Rennens
   - wann gepostet wird, z. B. „3 Tage vorher um 10:00“
-  - Anmeldefrist, z. B. „am Renntag um 15:00“
+  - Anmeldefrist, z. B. „am Renntag um 19:00“
   - Freigabe per DM: ja/nein, wer die DM bekommt und wie viele Stunden vorher
   - 📢 Info beim Posten „Anmeldung ist offen“ (an/aus)
   - ⏰ Anmelde-Erinnerung, z. B. „1 18:00“ = am Tag vor dem Rennen um 18 Uhr (leer = aus)

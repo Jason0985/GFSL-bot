@@ -5,6 +5,7 @@ import discord
 
 from gfsl import storage
 
+from . import actions
 from . import data as D
 from . import render
 from . import timeutil as tu
@@ -152,7 +153,7 @@ class TextsModal(discord.ui.Modal, title="Texte & Zeiten"):
         self.time = discord.ui.TextInput(label="Uhrzeit des Events", default=t["event_time"], max_length=5)
         self.post = discord.ui.TextInput(label="Posten: Tage vorher + Uhrzeit", default=f"{t['post_days_before']} {t['post_time']}",
                                          max_length=10, placeholder="3 10:00")
-        self.deadline = discord.ui.TextInput(label="Anmeldefrist: Tage vorher + Uhrzeit", max_length=10, placeholder="0 15:00",
+        self.deadline = discord.ui.TextInput(label="Anmeldefrist: Tage vorher + Uhrzeit", max_length=10, placeholder="0 19:00",
                                              default=f"{t['deadline_days_before']} {t['deadline_time']}")
         for item in (self.title_input, self.desc, self.time, self.post, self.deadline):
             self.add_item(item)
@@ -168,10 +169,14 @@ class TextsModal(discord.ui.Modal, title="Texte & Zeiten"):
         before_start = dl_days > 0 or dl_time < event_time
         if not (after_post and before_start):
             return await self.editor.refresh(interaction, "❌ Die Anmeldefrist muss nach dem Posten und vor dem Event liegen.")
-        self.editor.t.update(title=self.title_input.value.strip(), description=self.desc.value.strip(), event_time=event_time,
-                             post_days_before=post_days, post_time=post_time, deadline_days_before=dl_days, deadline_time=dl_time)
+        t = self.editor.t
+        times_changed = (t.get("event_time"), t.get("deadline_days_before"), t.get("deadline_time")) != (event_time, dl_days, dl_time)
+        t.update(title=self.title_input.value.strip(), description=self.desc.value.strip(), event_time=event_time,
+                 post_days_before=post_days, post_time=post_time, deadline_days_before=dl_days, deadline_time=dl_time)
         storage.save()
-        await self.editor.refresh(interaction, "✅ Gespeichert. Gilt auch für schon geplante Rennen dieser Vorlage.")
+        await self.editor.refresh(interaction, "✅ Gespeichert. Gilt auch für schon geplante und offene Rennen dieser Vorlage.")
+        if times_changed:  # offene Anmeldungen: neue Frist anzeigen, Q-Sperren und Einteilung neu berechnen
+            await actions.refresh_template_events(self.editor.guild, self.editor.d, self.editor.tid)
 
 
 class RemindersModal(discord.ui.Modal, title="Freigabe & Erinnerungen"):

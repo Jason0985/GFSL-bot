@@ -34,7 +34,7 @@ TEMPLATE_DEFAULTS = {
     "remind_days_before": None, "remind_time": "18:00",   # Anmelde-Erinnerung (None = aus)
     "event_time": "20:00",
     "post_days_before": 3, "post_time": "10:00",          # wann die Anmeldung gepostet wird
-    "deadline_days_before": 0, "deadline_time": "15:00",  # Anmeldefrist (danach Q-Sperre + Einteilung)
+    "deadline_days_before": 0, "deadline_time": "19:00",  # Anmeldefrist (danach Q-Sperre + Einteilung)
     "review": True,                 # vor dem Posten Freigabe per DM nötig
     "review_hours": 24,             # so viele Stunden vor dem Posten kommt die DM
     "reminder_user_id": None,

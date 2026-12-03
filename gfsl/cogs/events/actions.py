@@ -118,6 +118,16 @@ async def back_to_review(guild: discord.Guild, d: dict, ev: dict):
         storage.save()
 
 
+async def refresh_template_events(guild: discord.Guild, d: dict, template_id: str):
+    """Zeiten einer Vorlage geändert: alle offenen Rennen dieser Vorlage nachziehen (Frist, Q-Sperren, Nachricht)."""
+    for ev in D.sorted_events(d):
+        if ev["status"] == "posted" and str(ev["template_id"]) == str(template_id):
+            try:
+                await rescheduled(guild, d, ev)
+            except discord.HTTPException as e:
+                log.warning("Event #%s nicht aktualisiert: %s", ev["id"], e)
+
+
 async def rescheduled(guild: discord.Guild, d: dict, ev: dict):
     """Start eines offenen Events geändert: Q-Sperren und Einteilung passend zur neuen Frist neu berechnen."""
     async with lock(guild.id, ev["id"]):

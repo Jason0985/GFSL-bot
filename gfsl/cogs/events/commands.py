@@ -96,6 +96,22 @@ class EventsCog(commands.Cog):
     @scheduler.before_loop
     async def before_scheduler(self):
         await self.bot.wait_until_ready()
+        # Einmalig: Anmeldefrist von 15:00 auf 19:00 – alle Vorlagen, die noch 15:00 hatten, inkl. offener Rennen
+        for guild in self.bot.guilds:
+            d = D.get(guild.id)
+            if d.get("deadline_19_done"):
+                continue
+            changed = [tid for tid, t in d["templates"].items() if t.get("deadline_time", "15:00") == "15:00"]
+            for tid in changed:
+                d["templates"][tid]["deadline_time"] = "19:00"
+            d["deadline_19_done"] = True
+            storage.save()
+            log.info("Anmeldefrist auf %s: %d Vorlage(n) von 15:00 auf 19:00", guild.name, len(changed))
+            for tid in changed:
+                try:  # darf den Zeitplaner nie am Starten hindern
+                    await actions.refresh_template_events(guild, d, tid)
+                except Exception:
+                    log.exception("Offene Rennen der Vorlage %s nicht aktualisiert", tid)
 
     async def process(self, guild: discord.Guild, d: dict, ev: dict):
         now = tu.now()
