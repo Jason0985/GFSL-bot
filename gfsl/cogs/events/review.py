@@ -18,12 +18,16 @@ def reminder_user_id(d: dict, ev: dict) -> int | None:
     return int(uid) if uid else None
 
 
+RETRY_MINUTES = 30
+
+
 async def send_dm(client: discord.Client, d: dict, ev: dict, guild: discord.Guild, text: str, with_buttons: bool,
-                  uid: int | None = None) -> bool:
+                  uid: int | None = None) -> str | None:
+    """Schickt die DM. Gibt None zurück, wenn sie angekommen ist, sonst den Grund (für Wiederholung und Hinweis)."""
     uid = uid or reminder_user_id(d, ev)
     if not uid:
         log.warning("Event #%s: niemand für die Freigabe eingetragen", ev["id"])
-        return False
+        return "In der Vorlage ist niemand für die Freigabe eingetragen."
     try:
         user = guild.get_member(uid) or await client.fetch_user(uid)
         kwargs = {"content": text, "embed": render.event_embed(guild, d, ev)}
@@ -32,32 +36,80 @@ async def send_dm(client: discord.Client, d: dict, ev: dict, guild: discord.Guil
         if file := D.image_file(D.field(d, ev, "image")):
             kwargs["file"] = file
         await user.send(**kwargs)
-        return True
-    except discord.HTTPException as e:
+        return None
+    except discord.Forbidden as e:
         log.warning("Freigabe-DM für Event #%s nicht zugestellt: %s", ev["id"], e)
+        return ("Discord lässt keine DM zu – in den Privatsphäre-Einstellungen des Servers "
+                "„Direktnachrichten von Servermitgliedern“ erlauben.")
+    except Exception as e:  # auch Fehler beim Bauen der Nachricht dürfen nicht stillschweigend verschwinden
+        log.exception("Freigabe-DM für Event #%s nicht zugestellt", ev["id"])
+        return f"{type(e).__name__}: {getattr(e, 'text', None) or e}"[:300]
+
+
+def staff_channel(guild: discord.Guild):
+    """Ausweich-Kanal, wenn die DM nicht ankommt: der Mod-Kanal aus /verify setup."""
+    cid = storage.section(guild.id, "verify", {}).get("settings", {}).get("mod_channel_id")
+    return guild.get_channel(cid or 0)
+
+
+async def deliver(client: discord.Client, guild: discord.Guild, d: dict, ev: dict, kind: str, text: str):
+    """Freigabe-DM zustellen. Klappt es nicht: Grund merken, alle 30 Minuten erneut versuchen und einmal im
+    Mod-Kanal Bescheid geben (mit Buttons), damit die Freigabe nicht untergeht."""
+    uid = reminder_user_id(d, ev)
+    ev[f"{kind}_tried_at"] = int(tu.now().timestamp())
+    err = await send_dm(client, d, ev, guild, text, with_buttons=True, uid=uid)
+    if err is None:
+        ev[f"{kind}_sent"], ev[f"{kind}_sent_to"] = True, uid
+        if kind == "overdue":
+            ev["review_sent"], ev["review_sent_to"] = True, uid
+        ev.pop("dm_error", None)
+        storage.save()
+        return
+    ev["dm_error"] = err
+    storage.save()
+    if ev.get(f"{kind}_fallback_to") == uid:
+        return
+    channel = staff_channel(guild)
+    if channel is None:
+        return
+    try:
+        who = f"<@{uid}>" if uid else "Ligaleitung"
+        await channel.send(f"{who} {text}\n⚠️ Die DM kam nicht an ({err}) – deshalb hier.",
+                           embed=render.event_embed(guild, d, ev), view=review_view(guild.id, ev["id"]),
+                           allowed_mentions=discord.AllowedMentions(users=True))
+        ev[f"{kind}_fallback_to"] = uid
+        storage.save()
+    except discord.HTTPException as e:
+        log.warning("Freigabe-Hinweis für Event #%s auch im Mod-Kanal nicht gepostet: %s", ev["id"], e)
+
+
+def due(ev: dict, kind: str, target: int | None) -> bool:
+    """Muss (erneut) zugestellt werden? Noch nicht an den aktuell Zuständigen und kein Versuch in den letzten 30 Min."""
+    if ev.get(f"{kind}_sent_to", "-") == target and ev.get(f"{kind}_sent"):
         return False
+    tried = ev.get(f"{kind}_tried_at")
+    return not tried or tu.now().timestamp() - tried >= RETRY_MINUTES * 60 or ev.get(f"{kind}_tried_for", target) != target
+
+
+def review_text(guild: discord.Guild, d: dict, ev: dict) -> str:
+    post_at = render.times(d, ev)["post"]
+    return (f"📝 **Freigabe nötig – {guild.name}**\nDie Anmeldung unten soll <t:{tu.ts(post_at)}:R> "
+            f"(<t:{tu.ts(post_at)}:f>) gepostet werden. Bitte Titel, Beschreibung, Datum und Bild prüfen.\n"
+            "**Ohne Freigabe wird sie nicht gepostet.**")
+
+
+OVERDUE_TEXT = ("⚠️ **Noch nicht gepostet – {guild}:** Die Anmeldung wartet auf deine Freigabe. "
+                "Sobald du sie freigibst, wird sie sofort gepostet.")
 
 
 async def send_review(client: discord.Client, guild: discord.Guild, d: dict, ev: dict):
-    post_at = render.times(d, ev)["post"]
-    text = (f"📝 **Freigabe nötig – {guild.name}**\nDie Anmeldung unten soll <t:{tu.ts(post_at)}:R> "
-            f"(<t:{tu.ts(post_at)}:f>) gepostet werden. Bitte Titel, Beschreibung, Datum und Bild prüfen.\n"
-            "**Ohne Freigabe wird sie nicht gepostet.**")
-    # Merken, an wen – auch bei geschlossenen DMs nicht jede Minute neu versuchen (steht im Log)
-    uid = reminder_user_id(d, ev)
-    ev["review_sent"], ev["review_sent_to"] = True, uid
-    storage.save()
-    await send_dm(client, d, ev, guild, text, with_buttons=True, uid=uid)
+    ev["review_tried_for"] = reminder_user_id(d, ev)
+    await deliver(client, guild, d, ev, "review", review_text(guild, d, ev))
 
 
 async def send_overdue(client: discord.Client, guild: discord.Guild, d: dict, ev: dict):
-    uid = reminder_user_id(d, ev)
-    # zählt auch als Freigabe-DM: der Empfänger soll nicht noch zusätzlich die normale Freigabe-DM bekommen
-    ev["overdue_sent"], ev["overdue_sent_to"] = True, uid
-    ev["review_sent"], ev["review_sent_to"] = True, uid
-    storage.save()
-    await send_dm(client, d, ev, guild, f"⚠️ **Noch nicht gepostet – {guild.name}:** Die Anmeldung wartet auf deine Freigabe. "
-                                       "Sobald du sie freigibst, wird sie sofort gepostet.", with_buttons=True, uid=uid)
+    ev["overdue_tried_for"] = reminder_user_id(d, ev)
+    await deliver(client, guild, d, ev, "overdue", OVERDUE_TEXT.format(guild=guild.name))
 
 
 # ---------- Buttons in der DM ----------

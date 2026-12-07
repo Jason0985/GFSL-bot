@@ -85,6 +85,7 @@ class EventsCog(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def scheduler(self):
+        self.last_tick = tu.now()
         for guild in self.bot.guilds:
             d = D.get(guild.id)
             for ev in list(d["events"].values()):
@@ -96,6 +97,16 @@ class EventsCog(commands.Cog):
     @scheduler.before_loop
     async def before_scheduler(self):
         await self.bot.wait_until_ready()
+        # Einmalig: Bisher galt eine Freigabe-DM auch dann als verschickt, wenn sie gar nicht ankam. Für alle
+        # Rennen, die noch auf Freigabe warten, wird sie deshalb einmal neu zugestellt.
+        for guild in self.bot.guilds:
+            d = D.get(guild.id)
+            if not d.get("review_dm_v2_done"):
+                for ev in d["events"].values():
+                    if ev["status"] == "planned" and not ev["confirmed"]:
+                        actions.reset_review(ev)
+                d["review_dm_v2_done"] = True
+                storage.save()
         # Einmalig: Anmeldefrist von 15:00 auf 19:00 – alle Vorlagen, die noch 15:00 hatten, inkl. offener Rennen
         for guild in self.bot.guilds:
             d = D.get(guild.id)
@@ -132,12 +143,13 @@ class EventsCog(commands.Cog):
                 # Pro Schritt genau eine DM an den, der gerade eingetragen ist. Wird der Zuständige in der Vorlage
                 # geändert, bekommt der Neue die DM nachgeschickt. Ist der Post-Zeitpunkt schon da (z. B. kurzes
                 # Freigabe-Fenster oder Neustart), gibt es nur die „Noch nicht gepostet“-DM statt beider.
+                # Kommt die DM nicht an, wird es alle 30 Minuten erneut versucht (Hinweis einmal im Mod-Kanal).
                 target = review.reminder_user_id(d, ev)
                 if now >= t["post"]:
-                    if ev.get("overdue_sent_to", "-") != target:
+                    if review.due(ev, "overdue", target):
                         await review.send_overdue(self.bot, guild, d, ev)
                 elif now >= t["post"] - timedelta(hours=template["review_hours"]):
-                    if ev.get("review_sent_to", "-") != target:
+                    if review.due(ev, "review", target):
                         await review.send_review(self.bot, guild, d, ev)
                 return
             if now >= t["post"]:
@@ -362,6 +374,8 @@ class EventsCog(commands.Cog):
         lines = []
         for e in evs:
             ok = " ✋ wartet auf Freigabe" if e["status"] == "planned" and D.template_of(d, e)["review"] and not e["confirmed"] else ""
+            if ok and e.get("dm_error"):
+                ok += f"\n  ⚠️ Freigabe-DM kam nicht an: {e['dm_error']}"
             lines.append(f"`#{e['id']}` {tu.pretty(e['starts_at'])} – **{D.field(d, e, 'title')}** · {D.STATUS_LABEL[e['status']]}{ok}")
         chunks, cur = [], ""
         for line in lines:
@@ -422,6 +436,40 @@ class EventsCog(commands.Cog):
         if reopened:
             text += "\n\n" + "\n".join(f"**{D.field(d, e, 'title')}:** {self.schedule_text(d, e)}" for e in reopened)
         await interaction.followup.send(text[:2000], ephemeral=True)
+
+    @kalender.command(name="freigabe_test", description="Schickt die Freigabe-DM sofort und zeigt, ob sie ankommt (oder warum nicht)")
+    @app_commands.autocomplete(eintrag=event_autocomplete)
+    @app_commands.describe(eintrag="Rennen (leer = das nächste, das auf Freigabe wartet)")
+    async def kalender_freigabe_test(self, interaction: discord.Interaction, eintrag: str | None = None):
+        d = D.get(interaction.guild_id)
+        if eintrag:
+            ev = self.find_event(d, eintrag)
+        else:
+            ev = next((e for e in D.sorted_events(d) if e["status"] == "planned" and not e["confirmed"]), None)
+        if ev is None:
+            return await reply(interaction, "Kein passendes Rennen gefunden (es wartet gerade keins auf Freigabe).")
+        uid = review.reminder_user_id(d, ev)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        buttons = ev["status"] == "planned"
+        err = await review.send_dm(self.bot, d, ev, interaction.guild,
+                                   ("🧪 **Test** – " + review.review_text(interaction.guild, d, ev)) if buttons
+                                   else f"🧪 **Test-DM** für {D.field(d, ev, 'title')} – kommt diese an, funktionieren die Freigabe-DMs.",
+                                   with_buttons=buttons, uid=uid)
+        if err:
+            ev["dm_error"] = err
+            storage.save()
+            return await interaction.followup.send(f"❌ DM an {f'<@{uid}>' if uid else 'niemanden'} **nicht** zugestellt:\n{err}",
+                                                   ephemeral=True)
+        if buttons and not ev["confirmed"]:
+            ev["review_sent"], ev["review_sent_to"] = True, uid
+            ev.pop("dm_error", None)
+            storage.save()
+        tick = getattr(self, "last_tick", None)
+        running = (f"✅ Zeitplaner läuft (zuletzt <t:{tu.ts(tick)}:R>)" if self.scheduler.is_running() and tick
+                   else "❌ Zeitplaner läuft **nicht** – Bot neu starten und das Log prüfen")
+        await interaction.followup.send(f"✅ DM an <@{uid}> zugestellt – bitte im Postfach nachsehen "
+                                        f"(evtl. unter Nachrichtenanfragen).\n{running}\n" + self.schedule_text(d, ev),
+                                        ephemeral=True)
 
     @kalender.command(name="zur_freigabe", description="Rennen zurück zur Freigabe: Freigabe-DM kommt, danach wird es neu gepostet")
     @app_commands.autocomplete(eintrag=event_autocomplete)

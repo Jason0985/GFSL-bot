@@ -91,8 +91,10 @@ def signup_view(ev_id: str) -> discord.ui.View:
 def reset_review(ev: dict):
     """Freigabe-DMs für dieses Event wieder offen: Der Zuständige bekommt sie (zum neuen Termin) neu."""
     ev["review_sent"] = ev["overdue_sent"] = False
-    ev.pop("review_sent_to", None)
-    ev.pop("overdue_sent_to", None)
+    for kind in ("review", "overdue"):
+        for key in ("sent_to", "tried_at", "tried_for", "fallback_to"):
+            ev.pop(f"{kind}_{key}", None)
+    ev.pop("dm_error", None)
 
 
 async def back_to_review(guild: discord.Guild, d: dict, ev: dict):
