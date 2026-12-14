@@ -33,10 +33,21 @@ def event_label(d: dict, ev: dict) -> str:
     return f"#{ev['id']} {tu.from_str(ev['starts_at']).strftime('%d.%m.')} {D.field(d, ev, 'title')} ({D.STATUS_LABEL[ev['status']]})"
 
 
+RECENT_DAYS = 14  # so lange bleiben vergangene/ausgefallene Rennen ganz oben in der Auswahl (z. B. zum Verschieben)
+
+
+def is_recent(ev: dict) -> bool:
+    """Vorbei, ausgefallen oder ausgesetzt – aber höchstens RECENT_DAYS her."""
+    return ev["status"] not in ("planned", "posted") and tu.from_str(ev["starts_at"]) >= tu.now() - timedelta(days=RECENT_DAYS)
+
+
 async def event_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     d = D.get(interaction.guild_id)
-    evs = [e for e in D.sorted_events(d) if e["status"] in ("planned", "posted")] + \
-          [e for e in reversed(D.sorted_events(d)) if e["status"] not in ("planned", "posted")]
+    # Zuerst kürzlich vergangene Rennen (sonst verschwinden sie hinter einer ganzen Saison geplanter Rennen),
+    # dann geplante/offene, dann ältere
+    recent = [e for e in reversed(D.sorted_events(d)) if is_recent(e)]
+    evs = recent + [e for e in D.sorted_events(d) if e["status"] in ("planned", "posted")] + \
+          [e for e in reversed(D.sorted_events(d)) if e["status"] not in ("planned", "posted") and e not in recent]
     return [app_commands.Choice(name=event_label(d, e)[:100], value=e["id"])
             for e in evs if current.lower() in event_label(d, e).lower()][:25]
 
@@ -368,7 +379,7 @@ class EventsCog(commands.Cog):
     @app_commands.autocomplete(vorlage=template_autocomplete)
     async def kalender_liste(self, interaction: discord.Interaction, vorlage: str | None = None, alle: bool = False):
         d = D.get(interaction.guild_id)
-        evs = [e for e in D.sorted_events(d, vorlage) if alle or e["status"] in ("planned", "posted")]
+        evs = [e for e in D.sorted_events(d, vorlage) if alle or e["status"] in ("planned", "posted") or is_recent(e)]
         if not evs:
             return await reply(interaction, "Keine Rennen im Kalender. Eintragen mit `/anmeldung kalender hinzufuegen` oder `/anmeldung kalender woechentlich`.")
         lines = []
