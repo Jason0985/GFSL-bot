@@ -14,6 +14,7 @@ EXTENSIONS = [
     "gfsl.cogs.verify",        # Verifizierung, Fahrernummern, Fahrerliste, Melpo-Import
     "gfsl.cogs.events",        # Anmelde-Bot: Rennkalender, An-/Abmeldung, Ersatzfahrer-Einteilung, Anwesenheit
     "gfsl.cogs.incidents",     # Rennvorfälle: Ticket, Stellungnahmen, FIA-Entscheidung, Archiv
+    "gfsl.cogs.hosting",       # DM-Erinnerung: kostenlosen Hosting-Tarif alle 3 Tage erneuern
 ]
 
 
