@@ -341,3 +341,17 @@ Darunter stehen die **Meldung** und die **Aussagen** als eigene Karten. Ändert 
 
 **Große Videos:** Ein Bot darf je nach Boost-Stufe nur 10–100 MB pro Datei hochladen. Ist eine Datei im Formular zu groß, sagt der Bot das sofort und bittet um einen YouTube-Link. Hat jemand eine zu große Datei direkt in den Kanal gepostet, kann der Bot sie nicht ins Ergebnis oder Archiv kopieren. Dann bleibt der Ticket-Kanal **schreibgeschützt** als `archiv-vorfall-…` erhalten, statt gelöscht zu werden.
 
+
+## Hosting-Erinnerung (bot-hosting.net)
+
+Der kostenlose Tarif muss alle 3 Tage von Hand erneuert werden. Der Bot erinnert per DM daran:
+ab 15.12.2026 um 12:00, danach alle 3 Tage um 12:00, an den Besitzer der Bot-Anwendung (Developer Portal).
+In der DM: Link zum Deployment und Button **✅ Erledigt**. Ohne Bestätigung kommt nach 4 Stunden eine zweite Erinnerung.
+
+| Befehl | Zweck |
+|---|---|
+| `/hosting status` | Nächster Termin, Empfänger, Link |
+| `/hosting test` | Erinnerung sofort als Test schicken |
+| `/hosting erinnerung` | An/aus, Empfänger, Link, nächster Termin (`15.12.2026 12:00`), Abstand in Tagen |
+
+Läuft der Tarif ab, ist auch der Bot offline und kann nicht mehr erinnern – deshalb rechtzeitig erneuern.

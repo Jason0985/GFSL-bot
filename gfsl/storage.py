@@ -39,3 +39,11 @@ def section(guild_id: int, module: str, defaults: dict) -> dict:
             for k, v in value.items():
                 data[key].setdefault(k, copy.deepcopy(v))
     return data
+
+
+def global_section(name: str, defaults: dict) -> dict:
+    """Bereich, der nicht zu einem Server gehört (z. B. Hosting-Erinnerung)."""
+    data = _db.setdefault("global", {}).setdefault(name, {})
+    for key, value in defaults.items():
+        data.setdefault(key, copy.deepcopy(value))
+    return data
